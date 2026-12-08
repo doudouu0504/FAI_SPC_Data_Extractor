@@ -1,0 +1,23 @@
+# ===== 公司資料：絕對不要上傳 =====
+# 實際的檢測報告（只保留程式產生的模擬報告 sample_*.pdf）
+samples/*.pdf
+!samples/sample_text_report.pdf
+# 掃描版模擬報告約 19MB，可用 tools/make_sample_pdfs.py 重新產生，不上傳
+# OCR 辨識結果快取（內含報告的完整數值）
+.ocr_cache/
+# 匯出的結果
+output/
+*.xlsx
+*.csv
+*.zip
+
+# ===== 環境與暫存檔 =====
+.venv/
+__pycache__/
+*.pyc
+.streamlit/secrets.toml
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

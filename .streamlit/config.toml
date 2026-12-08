@@ -1,0 +1,8 @@
+[server]
+# Allow large PDF uploads (MB)
+maxUploadSize = 1000
+# Do not ask for email in the terminal; open the URL shown in the terminal
+headless = true
+
+[browser]
+gatherUsageStats = false

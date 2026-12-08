@@ -1,0 +1,4 @@
+# 文字檔統一用 LF；Windows 批次檔必須保留 CRLF，否則下載後可能無法正常執行
+* text=auto
+*.bat text eol=crlf
+*.pdf binary
