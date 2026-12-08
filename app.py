@@ -6,7 +6,6 @@
 """
 from __future__ import annotations
 
-import datetime as dt
 
 import pandas as pd
 import streamlit as st
@@ -16,6 +15,18 @@ from extractor.export import (CONFIRMED_COL, WIDE_SHEET, build_outputs, fai_list
                               to_csv_zip, to_excel_bytes)
 from extractor.parser import DEFAULT_CONF_THRESHOLD, STATUS_OK
 from extractor.pdf_reader import page_count, render_page_png
+
+
+def export_base_name(file_names: list[str]) -> str:
+    """Export file name = uploaded PDF name (without .pdf).
+    Several PDFs: first name + 等N個檔案."""
+    import re
+    stems = [n[:-4] if n.lower().endswith(".pdf") else n for n in file_names]
+    base = stems[0] if stems else "FAI_SPC_擷取結果"
+    if len(stems) > 1:
+        base = f"{base} 等{len(stems)}個檔案"
+    base = re.sub(r'[\\/:*?"<>|]+', "_", base).strip(" .")
+    return base or "FAI_SPC_擷取結果"
 
 st.set_page_config(page_title="FAI / SPC PDF 資料擷取", page_icon="📄", layout="wide")
 
@@ -367,22 +378,23 @@ with tab_export:
         if not rev.empty:
             st.warning(f"仍有 {len(rev)} 個項目待確認。可以先匯出，這些項目會列在 Excel 的 Review 工作表，"
                        "並以顏色標示（橘色：待確認、黃色：辨識不確定）。")
-        stamp = dt.datetime.now().strftime("%Y%m%d_%H%M")
+        base = export_base_name(list(S.files))
+        st.caption(f"匯出檔名：{base}.xlsx")
         st.download_button(f"⬇️ 下載 Excel（Actual Values / Tags Dev(3D) / {WIDE_SHEET} / Review）",
                            data=to_excel_bytes(sheets), type="primary",
-                           file_name=f"FAI_SPC_擷取結果_{stamp}.xlsx",
+                           file_name=f"{base}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         cc = st.columns(5)
         cc[0].download_button("CSV：Actual Values", to_csv_bytes(sheets["Actual Values"]),
-                              file_name=f"Actual_Values_{stamp}.csv", mime="text/csv")
+                              file_name=f"{base}_Actual_Values.csv", mime="text/csv")
         cc[1].download_button("CSV：Tags Dev(3D)", to_csv_bytes(sheets["Tags Dev(3D)"]),
-                              file_name=f"Tags_Dev3D_{stamp}.csv", mime="text/csv")
+                              file_name=f"{base}_Tags_Dev3D.csv", mime="text/csv")
         cc[2].download_button("CSV：Dev(3D) 每個PCS一列", to_csv_bytes(sheets[WIDE_SHEET]),
-                              file_name=f"Dev3D_per_PCS_{stamp}.csv", mime="text/csv")
+                              file_name=f"{base}_Dev3D_per_PCS.csv", mime="text/csv")
         cc[3].download_button("CSV：Review", to_csv_bytes(rev),
-                              file_name=f"Review_{stamp}.csv", mime="text/csv")
+                              file_name=f"{base}_Review.csv", mime="text/csv")
         cc[4].download_button("CSV：全部（ZIP）", to_csv_zip(sheets),
-                              file_name=f"FAI_SPC_CSV_{stamp}.zip", mime="application/zip")
+                              file_name=f"{base}_CSV.zip", mime="application/zip")
 
 # ---------------------------------------------------------------- page viewer
 with tab_view:
