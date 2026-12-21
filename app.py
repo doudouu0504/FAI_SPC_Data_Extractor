@@ -59,6 +59,15 @@ def commit_edits(editor_key: str, store_key: str, index_list: list):
     S[store_key] = df
 
 
+def set_confirmed(editor_key: str, store_key: str, index_list: list, value: bool):
+    """一次勾選 / 取消目前顯示的所有列的「人工確認」。"""
+    commit_edits(editor_key, store_key, index_list)   # 先保留表格中尚未寫回的修改
+    df = S[store_key].copy()
+    df.loc[index_list, CONFIRMED_COL] = value
+    S[store_key] = df
+    S.ver += 1                                        # 重建表格編輯器，顯示新的勾選狀態
+
+
 def save_spc(widget_key: str, file_name: str, fai: str):
     S.spc[(file_name, fai)] = (S.get(widget_key) or "").strip()
 
@@ -320,6 +329,12 @@ with tab_results:
                 st.success("沒有需要確認的列。")
                 return
             key = f"ed_{store_key}_{S.ver}_{int(only_pending)}"
+            b1, b2, _ = st.columns([1, 1, 4])
+            scope = "需確認的列" if only_pending else "全部"
+            b1.button(f"☑ {scope}勾選人工確認", key=f"allon_{key}", on_click=set_confirmed,
+                      args=(key, store_key, list(view.index), True), width="stretch")
+            b2.button(f"☐ {scope}取消人工確認", key=f"alloff_{key}", on_click=set_confirmed,
+                      args=(key, store_key, list(view.index), False), width="stretch")
             st.data_editor(
                 view, key=key, hide_index=True, width="stretch",
                 column_order=order, on_change=commit_edits,
