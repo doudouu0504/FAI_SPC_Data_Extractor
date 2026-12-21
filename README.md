@@ -90,7 +90,7 @@
 |---|---|
 | `Actual Values` | PDF 檔名、PCS、FAI 或 RAW DATA FAI 群組、SPC、列序/項目、Actual value、原始文字、PDF 頁碼、辨識狀態、說明 |
 | `Tags Dev(3D)` | PDF 檔名、PCS、FAI 或 RAW DATA FAI 群組、SPC（或 SPC 群組）、Tag 名稱、Dev(3D)、原始文字、PDF 頁碼、辨識狀態、說明 |
-| `Dev(3D) 每個PCS一列` | 每個 PCS 一列，依 PDF 上的順序把每個 Tag（Min、Max、T001…）的 Dev(3D) 各放一欄。數值和 `Tags Dev(3D)` 相同，只是改成橫向排列。另有「計算說明」與「FAI 5 計算值 / FAI 6 計算值」公式欄（Min、Max 不計入，只算 .1 = L邊、.2 = R邊；FAI 5.6 等其他小數不輸出）：FAI 5.1 / 5.2 用 T001~T005，`=ROUND(2*MAX(ABS(N2:R2-0.015)),4)`；FAI 6.1 / 6.2 用 T006~T012，`=ROUND(2*MAX(ABS(S2-0.015),…),4)`。規則設定在 `extractor/export.py` 的 `FAI_CALC` |
+| `Dev(3D) 每個PCS一列` | 每個 PCS 一列，依 PDF 上的順序把每個 Tag（Min、Max、T001…）的 Dev(3D) 各放一欄。數值和 `Tags Dev(3D)` 相同，只是改成橫向排列。另有「計算說明」與「FAI 5 計算值 / FAI 6 計算值」公式欄（Min、Max 不計入，只算 .1 = L邊、.2 = R邊；FAI 5.6 等其他小數不輸出）：FAI 5.1 / 5.2 用 T001~T005，`=ROUND(2*MAX(ABS(N2:R2-0.015)),4)`；FAI 6.1 / 6.2 用 T006~T012，`=ROUND(2*MAX(ABS(S2-0.015),…),4)`；FAI 24 / 25 / 35（不看小數，用全部 Tag，預期分別 10 / 16 / 10 個）：`=IF(0.15="","",MAX(ABS(MAX(範圍)-(0-(0.15/2)))*2,ABS(MIN(範圍)-(0-(0.15/2)))*2))`。規則設定在 `extractor/export.py` 的 `FAI_CALC` |
 | `Review` | 所有需要人工確認的項目：PDF 檔名、PCS、頁碼、項目、欄位名稱、辨識到的內容、狀態、說明 |
 | `RAW DATA 區塊` | 每個區塊的標題、FAI、PCS、頁碼範圍、筆數（參考用） |
 

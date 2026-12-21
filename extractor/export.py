@@ -332,13 +332,19 @@ def wide_dev3d(tag_df: pd.DataFrame, block_ids: list[int]) -> pd.DataFrame:
 
 
 # ---------------- 依 FAI 計算的欄位（Dev(3D) 每個PCS一列）
-# 小數 .1 = L 邊、.2 = R 邊；其他小數（例如 FAI 5.6）不計算。Min、Max 一律不計入。
-#   tags：使用的 Tag 編號範圍（含頭尾）
-#   style："range" → =ROUND(2*MAX(ABS(N2:R2-0.015)),4)（陣列公式）
-#          "list"  → =ROUND(2*MAX(ABS(S2-0.015),ABS(T2-0.015),…),4)
+# Min、Max 一律不計入。FAI 5 / 6 的小數 .1 = L 邊、.2 = R 邊（FAI 24 / 25 / 35 沒有左右邊）。
+#   minors：適用的小數（None = 不看小數）；不在清單內的不計算（例如 FAI 5.6）
+#   tags  ：使用的 Tag 編號範圍（含頭尾；None = 全部 Tag）
+#   expect：預期 Tag 數（只用來在計算說明提醒，不影響計算）
+#   style ："range" → =ROUND(2*MAX(ABS(N2:R2-0.015)),4)（陣列公式）
+#           "list"  → =ROUND(2*MAX(ABS(S2-0.015),ABS(T2-0.015),…),4)
+#           "tol"   → =IF(0.15="","",MAX(ABS(MAX(N2:AC2)-(0-(0.15/2)))*2,ABS(MIN(N2:AC2)-(0-(0.15/2)))*2))
 FAI_CALC = {
     "5": {"minors": {"1", "2"}, "tags": (1, 5), "offset": 0.015, "style": "range"},
     "6": {"minors": {"1", "2"}, "tags": (6, 12), "offset": 0.015, "style": "list"},
+    "24": {"minors": None, "tags": None, "tol": 0.15, "expect": 10, "style": "tol"},
+    "25": {"minors": None, "tags": None, "tol": 0.15, "expect": 16, "style": "tol"},
+    "35": {"minors": None, "tags": None, "tol": 0.15, "expect": 10, "style": "tol"},
 }
 SIDE_NOTE = {"1": "L邊", "2": "R邊"}
 
@@ -359,7 +365,9 @@ def _fai_calcs(fai_text: str, vals: dict) -> dict:
     targets = []
     for f in fais:
         major, minor = _fai_major(f)
-        if major in FAI_CALC and minor in FAI_CALC[major]["minors"] and major not in (t[0] for t in targets):
+        rule = FAI_CALC.get(major)
+        if rule and (rule["minors"] is None or minor in rule["minors"]) \
+                and major not in (t[0] for t in targets):
             targets.append((major, minor))
     if not targets:
         return {"cols": [], "note": ""}
@@ -371,25 +379,35 @@ def _fai_calcs(fai_text: str, vals: dict) -> dict:
     cols, notes = [], []
     for major, minor in targets:
         rule = FAI_CALC[major]
-        lo, hi = rule["tags"]
+        lo, hi = rule["tags"] or (1, 10 ** 6)
         tags = sorted((c for c in vals if tag_no(c) is not None and lo <= tag_no(c) <= hi),
                       key=lambda c: (tag_no(c), c))
         nums = [c for c in tags if isinstance(vals[c], (int, float)) and not pd.isna(vals[c])]
-        label = f"FAI {major}.{minor}（{SIDE_NOTE[minor]}）"
-        if nums:
-            note = f"{label}：{nums[0]}~{nums[-1]}（{len(nums)} 個）"
-            value = _round_half_up(2 * max(abs(vals[c] - rule["offset"]) for c in nums))
-        else:
+        label = f"FAI {major}" + (f".{minor}" if minor else "") \
+            + (f"（{SIDE_NOTE[minor]}）" if rule["minors"] and minor in SIDE_NOTE else "")
+        if not nums:
             note, value = f"{label}：沒有可計算的 Tag", None
-        missing = [f"T{n:03d}" for n in range(lo, hi + 1) if not any(tag_no(c) == n for c in nums)]
-        if missing:
-            note += "，缺 " + "、".join(missing)
+        else:
+            note = f"{label}：{nums[0]}~{nums[-1]}（{len(nums)} 個）"
+            xs = [vals[c] for c in nums]
+            if rule["style"] == "tol":
+                center = 0 - rule["tol"] / 2
+                value = round(max(abs(max(xs) - center) * 2, abs(min(xs) - center) * 2), 10)
+            else:
+                value = _round_half_up(2 * max(abs(x - rule["offset"]) for x in xs))
+        if rule["tags"]:
+            missing = [f"T{n:03d}" for n in range(lo, hi + 1)
+                       if not any(tag_no(c) == n for c in nums)]
+            if missing:
+                note += "，缺 " + "、".join(missing)
+        if rule.get("expect") and len(nums) != rule["expect"]:
+            note += f"，預期 {rule['expect']} 個 Tag，請確認"
         skipped = [c for c in tags if c not in nums]
         if skipped:
             note += "，非數值未計入：" + "、".join(skipped)
         notes.append(note)
         cols.append({"col": f"FAI {major} 計算值", "value": value, "tags": nums,
-                     "offset": rule["offset"], "style": rule["style"]})
+                     "offset": rule.get("offset", rule.get("tol")), "style": rule["style"]})
     return {"cols": cols, "note": "；".join(notes)}
 
 
@@ -414,7 +432,15 @@ def to_excel_bytes(sheets: dict[str, pd.DataFrame]) -> bytes:
                 idx = [col_idx[c] for c in tag_cols]
                 cell = ws.cell(row=r, column=col_idx[out_col])
                 contiguous = idx == list(range(idx[0], idx[0] + len(idx)))
-                if style == "range" and contiguous:
+                if style == "tol":
+                    if contiguous:
+                        args = f"{get_column_letter(idx[0])}{r}:{get_column_letter(idx[-1])}{r}"
+                    else:
+                        args = ",".join(f"{get_column_letter(i)}{r}" for i in idx)
+                    t, c = f"{offset:g}", f"(0-({offset:g}/2))"
+                    cell.value = (f'=IF({t}="","",MAX(ABS(MAX({args})-{c})*2,'
+                                  f'ABS(MIN({args})-{c})*2))')
+                elif style == "range" and contiguous:
                     rng = f"{get_column_letter(idx[0])}{r}:{get_column_letter(idx[-1])}{r}"
                     text = f"=ROUND(2*MAX(ABS({rng}-{offset:g})),4)"
                     # 範圍內做 ABS 需要陣列公式（等同 Ctrl+Shift+Enter），否則舊版 Excel 會算錯
