@@ -81,8 +81,10 @@ def parse_raw_title(text: str) -> dict | None:
     m = RAW_TITLE_RE.search(t)
     if m:
         rest = m.group("rest").strip(" :：-_")
-    elif (FAI_TITLE_RE.match(t) or TXT_TITLE_RE.search(t)) and not _looks_like_table_row(t):
-        # 'FAI 12 …' 開頭，或像 'ABC DEF.txt(1)' 這種含 .txt 的標題列
+    elif TXT_TITLE_RE.search(t) or (FAI_TITLE_RE.match(t) and not _looks_like_table_row(t)):
+        # 含 .txt 的一定是標題（例如 'FAI 5.2,6.2 SPC D,E 1.txt(1)'、'ABC DEF.txt(1)'；
+        # FAI 清單本身就有多個小數，不能用小數個數排除）；
+        # 沒有 .txt 的 'FAI 12 …' 開頭行，才需要排除有多個小數的表格資料列
         rest = t
     else:
         return None
