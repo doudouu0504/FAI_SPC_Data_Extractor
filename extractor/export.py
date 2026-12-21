@@ -292,8 +292,12 @@ def wide_dev3d(tag_df: pd.DataFrame, block_ids: list[int]) -> pd.DataFrame:
             else:
                 row["_other"].update(x for x in note.split("；") if x)
 
-    out = []
+    out, formulas, calc_cols = [], [], []
     for row in rows.values():
+        calc = _fai_calcs(row["FAI 或 RAW DATA FAI 群組"], row["_vals"])
+        for c in calc["cols"]:
+            if c["col"] not in calc_cols:
+                calc_cols.append(c["col"])
         if row["_pending"] or row["_other"]:
             status = STATUS_PENDING
         elif row["_unsure"]:
@@ -312,14 +316,87 @@ def wide_dev3d(tag_df: pd.DataFrame, block_ids: list[int]) -> pd.DataFrame:
                "PDF 頁碼": ",".join(str(p) for p in row["_pages"]),
                "Tag 數": len(row["_vals"]), "辨識狀態": status,
                "說明": "；".join(notes) + ("（詳細請看 Tags Dev(3D) 與 Review 工作表）" if notes else "")}
+        rec["計算說明"] = calc["note"]
+        for c in calc["cols"]:
+            rec[c["col"]] = c["value"]
+            if c["tags"]:
+                formulas.append((len(out), c["col"], c["tags"], c["offset"], c["style"]))
         rec.update(row["_vals"])
         out.append(rec)
-    return pd.DataFrame(out, columns=WIDE_FIXED + order)
+    calc_cols.sort(key=lambda c: float(re.search(r"\d+", c).group()))
+    extra = (["計算說明"] + calc_cols) if calc_cols else []
+    df = pd.DataFrame(out, columns=WIDE_FIXED + extra + order)
+    # 匯出 Excel 時，這些儲存格改寫成公式（CSV / 預覽仍顯示計算結果）
+    df.attrs["formulas"] = formulas
+    return df
+
+
+# ---------------- 依 FAI 計算的欄位（Dev(3D) 每個PCS一列）
+# 小數 .1 = L 邊、.2 = R 邊；其他小數（例如 FAI 5.6）不計算。Min、Max 一律不計入。
+#   tags：使用的 Tag 編號範圍（含頭尾）
+#   style："range" → =ROUND(2*MAX(ABS(N2:R2-0.015)),4)（陣列公式）
+#          "list"  → =ROUND(2*MAX(ABS(S2-0.015),ABS(T2-0.015),…),4)
+FAI_CALC = {
+    "5": {"minors": {"1", "2"}, "tags": (1, 5), "offset": 0.015, "style": "range"},
+    "6": {"minors": {"1", "2"}, "tags": (6, 12), "offset": 0.015, "style": "list"},
+}
+SIDE_NOTE = {"1": "L邊", "2": "R邊"}
+
+
+def _fai_major(fai: str) -> tuple[str, str]:
+    m = re.match(r"\s*(\d+)(?:\.(\d+))?", fai)
+    return (m.group(1), m.group(2) or "") if m else ("", "")
+
+
+def _round_half_up(x: float, nd: int = 4) -> float:
+    from decimal import ROUND_HALF_UP, Decimal
+    return float(Decimal(repr(x)).quantize(Decimal(1).scaleb(-nd), rounding=ROUND_HALF_UP))
+
+
+def _fai_calcs(fai_text: str, vals: dict) -> dict:
+    """依 FAI 決定要新增哪些計算欄位、各用哪些 Tag。"""
+    fais = split_fai(str(fai_text).replace("群組：", ""))
+    targets = []
+    for f in fais:
+        major, minor = _fai_major(f)
+        if major in FAI_CALC and minor in FAI_CALC[major]["minors"] and major not in (t[0] for t in targets):
+            targets.append((major, minor))
+    if not targets:
+        return {"cols": [], "note": ""}
+
+    def tag_no(col: str):
+        m = re.match(r"T0*(\d+)", col)
+        return int(m.group(1)) if m else None
+
+    cols, notes = [], []
+    for major, minor in targets:
+        rule = FAI_CALC[major]
+        lo, hi = rule["tags"]
+        tags = sorted((c for c in vals if tag_no(c) is not None and lo <= tag_no(c) <= hi),
+                      key=lambda c: (tag_no(c), c))
+        nums = [c for c in tags if isinstance(vals[c], (int, float)) and not pd.isna(vals[c])]
+        label = f"FAI {major}.{minor}（{SIDE_NOTE[minor]}）"
+        if nums:
+            note = f"{label}：{nums[0]}~{nums[-1]}（{len(nums)} 個）"
+            value = _round_half_up(2 * max(abs(vals[c] - rule["offset"]) for c in nums))
+        else:
+            note, value = f"{label}：沒有可計算的 Tag", None
+        missing = [f"T{n:03d}" for n in range(lo, hi + 1) if not any(tag_no(c) == n for c in nums)]
+        if missing:
+            note += "，缺 " + "、".join(missing)
+        skipped = [c for c in tags if c not in nums]
+        if skipped:
+            note += "，非數值未計入：" + "、".join(skipped)
+        notes.append(note)
+        cols.append({"col": f"FAI {major} 計算值", "value": value, "tags": nums,
+                     "offset": rule["offset"], "style": rule["style"]})
+    return {"cols": cols, "note": "；".join(notes)}
 
 
 def to_excel_bytes(sheets: dict[str, pd.DataFrame]) -> bytes:
     from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.formula import ArrayFormula
 
     yellow = PatternFill("solid", fgColor="FFF2CC")
     orange = PatternFill("solid", fgColor="FCE4D6")
@@ -331,6 +408,21 @@ def to_excel_bytes(sheets: dict[str, pd.DataFrame]) -> bytes:
             ws.freeze_panes = "A2"
             for cell in ws[1]:
                 cell.font = Font(bold=True)
+            col_idx = {c: i for i, c in enumerate(df.columns, start=1)}
+            for row_i, out_col, tag_cols, offset, style in df.attrs.get("formulas", []):
+                r = row_i + 2
+                idx = [col_idx[c] for c in tag_cols]
+                cell = ws.cell(row=r, column=col_idx[out_col])
+                contiguous = idx == list(range(idx[0], idx[0] + len(idx)))
+                if style == "range" and contiguous:
+                    rng = f"{get_column_letter(idx[0])}{r}:{get_column_letter(idx[-1])}{r}"
+                    text = f"=ROUND(2*MAX(ABS({rng}-{offset:g})),4)"
+                    # 範圍內做 ABS 需要陣列公式（等同 Ctrl+Shift+Enter），否則舊版 Excel 會算錯
+                    cell.value = ArrayFormula(cell.coordinate, text)
+                else:
+                    terms = ",".join(f"ABS({get_column_letter(i)}{r}-{offset:g})" for i in idx)
+                    cell.value = f"=ROUND(2*MAX({terms}),4)"
+                cell.number_format = "0.0000"
             status_col = None
             for i, col in enumerate(df.columns, start=1):
                 width = max([len(str(col))] + [len(str(v)) for v in df[col].head(200)]) + 2
