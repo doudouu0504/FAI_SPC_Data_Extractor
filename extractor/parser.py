@@ -444,6 +444,18 @@ def _detect_header(cells: list[Cell], line: Line, whole_dev: bool, page_no: int)
     return None
 
 
+# OCR 常把 Tag 名稱拆錯，例如 T004 → '4 T0'、T007 → 'T007T'
+_TAG_SWAPPED_RE = re.compile(r"^(\d{1,3})\s*T\s*0*$", re.I)       # '4 T0' → T004
+_TAG_TRAILING_RE = re.compile(r"^T\s*(\d{1,3})\s*[A-Za-z]?$", re.I)  # 'T007T' / 'T 007' → T007
+
+
+def normalize_tag_name(label: str) -> str:
+    """把 OCR 拆錯的 Tag 名稱修正成 T001 格式；Min、Max 等其他名稱不變。"""
+    s = label.strip()
+    m = _TAG_SWAPPED_RE.match(s) or _TAG_TRAILING_RE.match(s)
+    return f"T{int(m.group(1)):03d}" if m and int(m.group(1)) > 0 else s
+
+
 def _parse_row(t: TableState, line: Line, text: str):
     """回傳 dict（資料列）、None（略過此行）或 "end"（表格結束）。"""
     gap = None if t.last_y1 is None else line.y0 - t.last_y1
@@ -491,8 +503,11 @@ def _parse_row(t: TableState, line: Line, text: str):
             pending.append("Tag 名稱空白")
         if not t.whole_dev:
             pending.append("未在 Whole deviation 頁面標題之後找到此 Tags 表格")
+        label = normalize_tag_name(label_raw)
+        if label != label_raw.strip():
+            info.append(f"Tag 名稱辨識為「{label_raw.strip()}」，已自動修正為 {label}")
         return {
-            "Tag 名稱": label_raw,
+            "Tag 名稱": label,
             "Dev(3D)": NA_DISPLAY if na else (target_raw if value is None else _fmt(value, target_raw)),
             "原始辨識文字": line.text,
             "OCR 信心": round(conf, 3),
