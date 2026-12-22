@@ -11,7 +11,7 @@ import pandas as pd
 import streamlit as st
 
 from extractor import extract_pdf
-from extractor.export import (CONFIRMED_COL, WIDE_SHEET, build_outputs, fai_list_for_file, to_csv_bytes,
+from extractor.export import (CONFIRMED_COL, WIDE_SHEET, build_outputs, default_spc, fai_list_for_file, to_csv_bytes,
                               to_csv_zip, to_excel_bytes)
 from extractor.parser import DEFAULT_CONF_THRESHOLD, STATUS_OK, fai_from_filename
 from extractor.pdf_reader import page_count, render_page_png
@@ -323,6 +323,9 @@ with tab_spc:
         st.write("每份 PDF 需要各自輸入 SPC，不會自動套用到其他 PDF。未輸入的 SPC 在結果中會顯示「待確認」。")
         for f_idx, name in enumerate(S.files):
             fais = fai_list_for_file(S.blocks, S.actual, name)
+            for x in fais:      # 依 FAI 自動帶入 SPC（只在尚未輸入過時；清空或修改後不會再覆蓋）
+                if (name, x) not in S.spc and default_spc(x):
+                    S.spc[(name, x)] = default_spc(x)
             done = sum(1 for x in fais if S.spc.get((name, x)))
             with st.expander(f"📄 {name}　（已輸入 {done}/{len(fais)}）", expanded=True):
                 if not fais:
@@ -348,6 +351,8 @@ with tab_spc:
                         st.caption(f"共 {len(pcs_list)} 個 PCS")
                         if not S.spc.get((name, fai)):
                             st.caption("⚠️ 待確認（尚未輸入）")
+                        elif default_spc(fai) and S.spc.get((name, fai)) == default_spc(fai):
+                            st.caption("已依 FAI 自動帶入，可直接修改")
 
 # ---------------------------------------------------------------- ④ results
 with tab_results:

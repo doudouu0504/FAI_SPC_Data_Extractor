@@ -40,6 +40,19 @@ def _s(v) -> str:
     return str(v).strip()
 
 
+# 依 FAI 自動帶入的 SPC（使用者仍可在畫面上修改）。
+# 有小數的鍵（5.1）要完全相同；沒有小數的鍵（25）只比對整數部分，所以 25、25.2 都會帶入 X。
+DEFAULT_SPC = {"24": "W", "25": "X", "35": "AH", "5.1": "D", "6.1": "E"}
+
+
+def default_spc(fai: str) -> str:
+    fai = str(fai).strip()
+    if fai in DEFAULT_SPC:
+        return DEFAULT_SPC[fai]
+    major = re.match(r"\d+", fai)
+    return DEFAULT_SPC.get(major.group(), "") if major and "." not in major.group() else ""
+
+
 def fai_list_for_file(blocks: pd.DataFrame, actual: pd.DataFrame, file_name: str) -> list[str]:
     """這份 PDF 需要輸入 SPC 的所有 FAI（依辨識順序）。"""
     seen: list[str] = []
