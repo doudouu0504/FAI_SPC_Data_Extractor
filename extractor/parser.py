@@ -71,6 +71,20 @@ def _looks_like_table_row(text: str) -> bool:
     return len(re.findall(r"(?<![\w.])[+\-]?\d+\.\d+(?![\w.])", text)) >= 2
 
 
+_FILE_FAI_RE = re.compile(r"F\s*A\s*I\s*[_\-:：#]?\s*(\d+(?:\.\d+)?(?:\s*[,，、]\s*\d+(?:\.\d+)?)*)",
+                          re.I)
+
+
+def fai_from_filename(file_name: str) -> str:
+    """從檔名讀出 FAI，例如 'FAI 5.1,6.1 SPC D,E.pdf' → '5.1,6.1'。
+    檔名沒有「FAI + 數字」時回傳空字串（不猜測，例如 '25 R.pdf'）。"""
+    stem = re.sub(r"\.pdf$", "", str(file_name), flags=re.I)
+    m = _FILE_FAI_RE.search(stem)
+    if not m:
+        return ""
+    return ",".join(x.strip() for x in re.split(r"[,，、]", m.group(1)) if x.strip())
+
+
 def parse_raw_title(text: str) -> dict | None:
     """解析標題。只要一行以「FAI + 數字」開頭就是標題，例如：
     - 'FAI 12 SPC A 32PCS.txt(1)'  → FAI 12、PCS 1（SPC 之後的文字不使用）

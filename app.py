@@ -13,7 +13,7 @@ import streamlit as st
 from extractor import extract_pdf
 from extractor.export import (CONFIRMED_COL, WIDE_SHEET, build_outputs, fai_list_for_file, to_csv_bytes,
                               to_csv_zip, to_excel_bytes)
-from extractor.parser import DEFAULT_CONF_THRESHOLD, STATUS_OK
+from extractor.parser import DEFAULT_CONF_THRESHOLD, STATUS_OK, fai_from_filename
 from extractor.pdf_reader import page_count, render_page_png
 
 
@@ -261,8 +261,13 @@ with tab_blocks:
                 with c2:
                     st.write("**一次填入 FAI**")
                     st.caption("填入後會套用到這份 PDF 所有 FAI 空白的區塊。多個 FAI 用逗號分隔。")
-                    fai_val = st.text_input("FAI", key=f"batchfai_{S.ver}_{f_idx}",
+                    file_fai = fai_from_filename(name)
+                    fai_val = st.text_input("FAI", value=file_fai, key=f"batchfai_{S.ver}_{f_idx}",
                                             placeholder="例如 5.6", label_visibility="collapsed")
+                    if file_fai:
+                        st.caption(f"已從檔名讀到 FAI：{file_fai}（可直接修改，確認後按「套用 FAI」）")
+                    else:
+                        st.caption("檔名中沒有找到「FAI + 數字」，請手動輸入。")
                     if st.button("套用 FAI", key=f"batchfai_btn_{S.ver}_{f_idx}",
                                  disabled=not fai_val.strip()):
                         df = S.blocks.copy()
