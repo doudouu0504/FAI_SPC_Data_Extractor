@@ -68,6 +68,29 @@ def set_confirmed(editor_key: str, store_key: str, index_list: list, value: bool
     S.ver += 1                                        # 重建表格編輯器，顯示新的勾選狀態
 
 
+def _clean_fai(text: str) -> str:
+    return ",".join(x.strip() for x in str(text).replace("，", ",").split(",") if x.strip())
+
+
+def _batch_fai_value(f_idx: int, name: str) -> str:
+    """「一次填入 FAI」欄位目前的值（尚未顯示過時用檔名讀到的 FAI）。"""
+    key = f"batchfai_{S.ver}_{f_idx}"
+    return _clean_fai(S[key] if key in S else fai_from_filename(name))
+
+
+def apply_all_fai(need_fai: list):
+    """把每份 PDF 欄位中的 FAI 一次套用到該 PDF 所有 FAI 空白的區塊。"""
+    df = S.blocks.copy()
+    col = "FAI（可修正，逗號分隔）"
+    for f_idx, name, fb in need_fai:
+        val = _batch_fai_value(f_idx, name)
+        if val:
+            empty = fb.index[fb[col].astype(str).str.strip() == ""]
+            df.loc[empty, col] = val
+    S.blocks = df
+    S.ver += 1
+
+
 def save_spc(widget_key: str, file_name: str, fai: str):
     S.spc[(file_name, fai)] = (S.get(widget_key) or "").strip()
 
@@ -232,6 +255,7 @@ with tab_blocks:
         st.markdown("#### 批次修正（需要時才使用）")
         st.caption("適用情況：標題沒有寫 FAI（例如「ABC DEF.txt(1)」），或每份報告的標題括號都是 (1) "
                    "造成 PCS 重複。以下工具只會修改您選擇的那一份 PDF，按下按鈕才會套用。")
+        fix_list = []
         for f_idx, name in enumerate(S.files):
             fb = S.blocks[(S.blocks["PDF 檔名"] == name) & (S.blocks["區塊編號"] > 0)
                           & ~S.blocks["RAW DATA 標題（辨識）"].astype(str).str.startswith("All runs")]
@@ -240,8 +264,20 @@ with tab_blocks:
             pcs_vals = [str(x) for x in fb["PCS（可修正）"] if str(x).strip()]
             n_dup = len(pcs_vals) - len(set(pcs_vals))
             n_no_fai = int((fb["FAI（可修正，逗號分隔）"].astype(str).str.strip() == "").sum())
-            if n_dup == 0 and n_no_fai == 0:
-                continue
+            if n_dup or n_no_fai:
+                fix_list.append((f_idx, name, fb, n_dup, n_no_fai))
+
+        need_fai = [(f_idx, name, fb) for f_idx, name, fb, _, n in fix_list if n]
+        if need_fai:
+            ready = [name for f_idx, name, _ in need_fai if _batch_fai_value(f_idx, name)]
+            skip = [name for f_idx, name, _ in need_fai if not _batch_fai_value(f_idx, name)]
+            st.button(f"⚡ 全部套用 FAI（{len(ready)} 份 PDF）", type="primary",
+                      disabled=not ready, on_click=apply_all_fai, args=(need_fai,))
+            st.caption("一次把下方每份 PDF「一次填入 FAI」欄位中的值，套用到該 PDF 所有 FAI 空白的區塊。"
+                       "請先確認各欄位的 FAI 正確。"
+                       + (f"欄位空白、不會套用：{'、'.join(skip)}" if skip else ""))
+
+        for f_idx, name, fb, n_dup, n_no_fai in fix_list:
             with st.expander(f"📄 {name}　（{len(fb)} 個區塊"
                              + (f"，PCS 有重複" if n_dup else "")
                              + (f"，{n_no_fai} 個區塊沒有 FAI" if n_no_fai else "") + "）", expanded=True):
